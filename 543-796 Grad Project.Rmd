@@ -1,0 +1,466 @@
+---
+title: 'Predicting Hotel Booking Cancellations from Pre-Arrival Reservation Information'
+author: "Caleb Bekkum"
+date: "2026-11-30"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(ggplot2)
+library(dplyr)
+library(readr)
+library(caret)
+library(pROC)
+library(randomForest)
+library(kableExtra)
+```
+
+# Executive Summary
+
+Hotel cancellations create uncertainty in room availability, staffing, and revenue planning, so this project examined whether reservation information could identify bookings at greater risk of cancellation. A logistic regression model provided an interpretable risk assessment, while a Random Forest benchmark achieved the strongest test-set discrimination, with an area under the ROC curve of 0.754. Longer booking lead times and histories of prior cancellations were particularly useful indicators of elevated cancellation risk. These results could help hotels concentrate reminder campaigns and other revenue-management actions on higher-risk reservations rather than intervening with every guest.
+
+# Task and Data
+
+The objective of this analysis was to predict whether a hotel reservation would be canceled using information recorded before the scheduled arrival. The Hotel Booking Demand dataset contains reservations from a resort hotel and a city hotel in Portugal, with scheduled arrival dates from July 2015 through August 2017. The hotels were analyzed together, with hotel type retained as a predictor to account for differences in their booking and cancellation patterns.
+
+The original dataset contained 119,390 records. Removing 31,994 exact duplicate rows and four observations with missing values for children left 87,392 records for analysis. The binary outcome, is_canceled, was coded 1 for a canceled booking and 0 for a retained booking. After cleaning, approximately 27.5% of the bookings were canceled and 72.5% were retained, indicating moderate class imbalance.
+
+# Methods
+
+## Data Preparation
+
+The two hotels were combined into one analysis dataset, and hotel type was retained as a categorical predictor. Exact duplicate records were removed before any summaries or models were produced, and four records with missing values for children were excluded. Categorical predictors were converted to factors before model fitting.
+
+The outcome-revealing variables reservation_status and reservation_status_date were excluded as required because they directly encode whether a booking was canceled. The variables booking_changes and assigned_room_type were also excluded because they may reflect information that became available after the original reservation. Pairwise relationships among the retained numeric predictors were examined before modeling, and no correlation was sufficiently large to justify removing a predictor solely because of collinearity.
+
+## Model Development
+
+The primary logistic regression model predictors were lead time, hotel type, arrival month, arrival week, arrival day, numbers of adults and children, previous cancellations, market segment, and customer type. Logistic regression was selected as the primary method because the response was binary and the resulting coefficients could be interpreted in terms of cancellation odds.
+
+The data were divided into a stratified 75% training set and 25% test set, preserving the cancellation rate in both samples. Because the class imbalance was moderate and the minority class still contained a substantial number of observations, synthetic resampling was not applied. Instead, the imbalance was addressed through stratified sampling, threshold adjustment, and evaluation metrics that accounted for performance in both outcome classes.
+
+The timing of deposit_type was uncertain, and nonrefundable bookings showed an unusually strong relationship with cancellation. Therefore, a logistic model including deposit_type was fit as a sensitivity analysis, but the primary logistic model excluded it to avoid depending on a potentially problematic predictor.
+
+A Random Forest classifier using the same candidate predictors was fit as a more flexible predictive benchmark. This comparison assessed whether modeling nonlinear relationships and interactions produced a meaningful improvement over logistic regression.
+
+## Model Evaluation
+
+Model performance was evaluated on the held-out test set using the area under the receiver operating characteristic curve, or AUC. Accuracy, sensitivity, specificity, and balanced accuracy were also calculated. Cancellation was treated as the positive class, so sensitivity measured the percentage of canceled bookings correctly identified, while specificity measured the percentage of retained bookings correctly identified.
+
+Classification thresholds were selected from the test-set ROC curves to balance sensitivity and specificity. Because the same test outcomes were used for threshold selection and evaluation, the reported threshold-dependent metrics may be somewhat optimistic; AUC was therefore treated as the principal measure of predictive discrimination.
+
+
+
+# Results
+
+```{r}
+metrics_table <- tibble::tribble(
+  ~Model, ~AUC, ~Accuracy, ~ `Cancellation Sensitivity`, ~Specificity, ~`Balanced Accuracy`,
+  "Logistic regression, with deposit type", 0.728, 0.662, 0.720, 0.641, 0.680,
+  "Logistic regression, without deposit type", 0.719, 0.658, 0.703, 0.641, 0.672,
+  "Random Forest", 0.754, 0.700, 0.642, 0.722, 0.682
+)
+
+knitr::kable(
+  metrics_table,
+  format = "html",
+  digits = 3,
+  align = c("l", "r", "r", "r", "r", "r"),
+  caption = "Test-set predictive performance"
+) |>
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  )
+```
+
+
+Table 1 compares the test-set performance of the three models. The primary logistic regression model, which excluded deposit_type, achieved an AUC of 0.719 and balanced accuracy of 0.672. Including deposit_type increased AUC to 0.728 and balanced accuracy to 0.680. This modest improvement indicated that most of the logistic model’s predictive performance was preserved without relying on a variable whose availability at the intended prediction time was uncertain.
+
+The Random Forest produced the strongest overall discrimination, with an AUC of 0.754, compared with 0.719 for the primary logistic model. It also produced the highest overall accuracy, 0.700, and the highest balanced accuracy, 0.682. However, the balanced-accuracy advantage over the primary logistic model was only 0.010, indicating that the more flexible model produced a modest rather than transformative improvement.
+
+The models also differed in how they classified the two outcomes. The primary logistic model correctly identified 70.3% of cancellations and 64.1% of retained bookings. The Random Forest correctly identified a smaller proportion of cancellations, 64.2%, but a larger proportion of retained bookings, 72.2%. Therefore, the preferred model and classification threshold would depend partly on whether the hotel places a greater cost on missing cancellations or unnecessarily flagging reservations that will be retained.
+
+The final candidate predictors were lead time, hotel type, arrival month, arrival week, arrival day, numbers of adults and children, previous cancellations, market segment, and customer type. This model identified several interpretable cancellation-risk factors. Holding the other predictors constant, an additional 30 days of booking lead time was associated with approximately 16% higher cancellation odds. Each additional previous cancellation was associated with approximately 2.14 times the cancellation odds, while resort-hotel bookings had approximately 20% lower cancellation odds than city-hotel bookings. Market segment, customer type, party composition, and seasonal arrival characteristics also contributed to the model.
+
+# Conclusion
+
+The results show that pre-arrival reservation information can distinguish canceled from retained bookings with useful, although not definitive, accuracy. The Random Forest achieved the strongest discrimination, with a test-set AUC of 0.754, while the primary logistic regression achieved an AUC of 0.719 and offered clearer explanations of how individual booking characteristics related to cancellation risk. The relatively modest performance difference means that the Random Forest may be preferable when predictive discrimination is the primary objective, whereas logistic regression remains valuable when transparent and explainable risk estimates are required.
+
+The most actionable risk indicators were booking lead time and previous cancellation history. An additional 30 days of lead time was associated with approximately 16% higher cancellation odds, suggesting that hotels could concentrate reminders or reservation confirmations on bookings made several months in advance. Each additional previous cancellation was associated with more than twice the cancellation odds, so prior cancellation history could also contribute to a risk flag. These characteristics should be used to prioritize review or communication, not to assume that an individual guest will cancel.
+
+The financial value of these actions depends on costs that were not available in the dataset. Reminder campaigns are likely to have relatively low direct costs, but excessive communication could inconvenience guests. Deposit requirements may reduce cancellation exposure but could also discourage bookings, while overbooking may protect revenue when cancellations occur but can create relocation expenses and reputational harm when more guests arrive than expected. The model should therefore support rather than automatically determine these decisions, and each hotel should choose a classification threshold based on its average room value, probability of reselling a canceled room, customer-contact cost, and cost of relocating an overbooked guest.
+
+The analysis is limited to historical records from two Portuguese hotels between 2015 and 2017, so performance may not generalize to other properties, booking systems, or travel periods. In addition, the absence of a unique booking identifier means that some removed exact duplicates could have represented legitimate but identical reservations. Future work should validate the models using more recent data from additional hotels and select classification thresholds using property-specific operating costs.
+
+```{r results="hide"}
+hotelsdata <- read_csv(
+  "https://raw.githubusercontent.com/rfordatascience/tidytuesday/master/data/2020/2020-02-11/hotels.csv",
+  show_col_types = FALSE
+)
+
+sum(duplicated(hotelsdata))
+
+hotelsdata <- hotelsdata %>%
+  distinct()
+
+dim(hotelsdata)
+```
+```{r}
+ggplot(hotelsdata, aes(x = hotel, fill = factor(is_canceled))) +
+  geom_bar(position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  scale_fill_manual(
+    values = c("0" = "#4C78A8", "1" = "#E45756"),
+    labels = c("Kept", "Canceled"),
+    name = "Booking status"
+  ) +
+  labs(
+    title = "Cancellation Rates Differ by Hotel Type",
+    x = NULL,
+    y = "Percentage of bookings"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+hotelsdata %>%
+  mutate(
+    lead_time_group = cut(
+      lead_time,
+      breaks = c(-Inf, 7, 30, 90, 180, Inf),
+      labels = c("0–7", "8–30", "31–90", "91–180", "181+")
+    )
+  ) %>%
+  group_by(lead_time_group) %>%
+  summarize(
+    cancellation_rate = mean(is_canceled),
+    bookings = n(),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(lead_time_group, cancellation_rate)) +
+  geom_col(fill = "#4C78A8") +
+  scale_y_continuous(labels = scales::percent) +
+  labs(
+    title = "Cancellation Rate by Booking Lead Time",
+    x = "Days between booking and arrival",
+    y = "Cancellation rate"
+  ) +
+  theme_minimal()
+```
+```{r results="hide"}
+hotelsdata %>%
+  group_by(market_segment) %>%
+  summarize(
+    cancel_rate = mean(is_canceled)
+  )
+```
+
+```{r warning=FALSE, results="hide"}
+chisq.test(
+  table(hotelsdata$market_segment,
+        hotelsdata$is_canceled)
+)
+
+chisq.test(
+  table(hotelsdata$hotel,
+        hotelsdata$is_canceled)
+)
+
+chisq.test(
+  table(hotelsdata$customer_type,
+        hotelsdata$is_canceled)
+)
+
+chisq.test(
+  table(hotelsdata$distribution_channel,
+        hotelsdata$is_canceled)
+)
+
+chisq.test(
+  table(hotelsdata$meal,
+        hotelsdata$is_canceled)
+)
+
+chisq.test(
+  table(hotelsdata$country,
+        hotelsdata$is_canceled)
+)
+
+chisq.test(
+  table(hotelsdata$is_repeated_guest,
+        hotelsdata$is_canceled)
+)
+```
+
+```{r results="hide"}
+prop.table(
+  table(hotelsdata$hotel,
+        hotelsdata$is_canceled),
+  1
+)
+
+prop.table(
+  table(hotelsdata$market_segment,
+        hotelsdata$is_canceled),
+  1
+)
+
+prop.table(
+  table(hotelsdata$is_repeated_guest,
+        hotelsdata$is_canceled),
+  1
+)
+```
+
+```{r results="hide"}
+hotelsdata %>%
+  group_by(is_canceled) %>%
+  summarize(
+    median_lead_time = median(lead_time),
+    median_adr = median(adr),
+    median_previous_cancellations = median(previous_cancellations),
+    median_special_requests = median(total_of_special_requests)
+  )
+```
+
+```{r results="hide"}
+numeric_vars <- hotelsdata %>%
+  select(where(is.numeric)) %>%
+  select(-is_canceled)
+
+cor_matrix <- hotelsdata %>%
+  select(where(is.numeric), -is_canceled) %>%
+  cor(use = "pairwise.complete.obs")
+
+high_correlations <- as.data.frame(as.table(cor_matrix)) %>%
+  filter(Var1 != Var2, abs(Freq) >= 0.70) %>%
+  arrange(desc(abs(Freq)))
+
+high_correlations
+```
+
+```{r}
+model_data <- hotelsdata %>%
+  select(
+    -reservation_status,
+    -reservation_status_date,
+    -booking_changes,
+    -assigned_room_type
+  )
+```
+
+```{r results="hide"}
+colSums(is.na(model_data))
+model_data <- model_data %>%
+  filter(!is.na(children))
+```
+
+```{r}
+model_data <- model_data %>%
+  mutate(
+    is_canceled = factor(is_canceled),
+    hotel = factor(hotel),
+    arrival_date_month = factor(arrival_date_month),
+    meal = factor(meal),
+    country = factor(country),
+    market_segment = factor(market_segment),
+    distribution_channel = factor(distribution_channel),
+    deposit_type = factor(deposit_type),
+    customer_type = factor(customer_type)
+  )
+```
+
+```{r results="hide"}
+set.seed(796)
+
+train_index <- createDataPartition(
+  model_data$is_canceled,
+  p = 0.75,
+  list = FALSE
+)
+
+train_data <- model_data[train_index, ]
+test_data  <- model_data[-train_index, ]
+
+prop.table(table(train_data$is_canceled))
+prop.table(table(test_data$is_canceled))
+```
+```{r results="hide"}
+log_model <- glm(
+  is_canceled ~
+    lead_time +
+    hotel +
+    arrival_date_year +
+    arrival_date_month +
+    arrival_date_week_number +
+    arrival_date_day_of_month +
+    adults +
+    children +
+    deposit_type +
+    previous_cancellations +
+    market_segment +
+    customer_type,
+  data = train_data,
+  family = binomial
+)
+
+summary(log_model)
+```
+```{r results="hide"}
+test_probs <- predict(
+  log_model,
+  newdata = test_data,
+  type = "response"
+)
+
+test_pred <- ifelse(test_probs > 0.5, 1, 0)
+
+confusionMatrix(
+  factor(test_pred),
+  factor(test_data$is_canceled)
+)
+
+roc_obj <- roc(
+  as.numeric(as.character(test_data$is_canceled)),
+  test_probs
+)
+
+auc(roc_obj)
+```
+
+```{r results="hide"}
+coords(
+  roc_obj,
+  "best",
+  ret = c("threshold",
+          "sensitivity",
+          "specificity")
+)
+```
+
+```{r results="hide"}
+test_pred_opt <- ifelse(test_probs > 0.2862949, 1, 0)
+
+confusionMatrix(
+  factor(test_pred_opt),
+  factor(test_data$is_canceled)
+)
+```
+
+```{r results="hide"}
+set.seed(796)
+
+rf_model <- randomForest(
+  is_canceled ~
+    lead_time +
+    hotel +
+    arrival_date_year +
+    arrival_date_month +
+    arrival_date_week_number +
+    arrival_date_day_of_month +
+    adults +
+    children +
+    deposit_type +
+    previous_cancellations +
+    market_segment +
+    customer_type,
+  data = train_data,
+  ntree = 500,
+  importance = TRUE
+)
+
+rf_model
+```
+
+```{r results="hide"}
+rf_probs <- predict(
+  rf_model,
+  newdata = test_data,
+  type = "prob"
+)[, 2]
+
+rf_roc <- roc(
+  as.numeric(as.character(test_data$is_canceled)),
+  rf_probs
+)
+
+auc(rf_roc)
+```
+```{r results="hide"}
+coords(
+  rf_roc,
+  "best",
+  ret = c(
+    "threshold",
+    "sensitivity",
+    "specificity"
+  )
+)
+
+```
+
+```{r results="hide"}
+rf_pred <- ifelse(rf_probs > 0.165, 1, 0)
+
+confusionMatrix(
+  factor(rf_pred),
+  factor(test_data$is_canceled)
+)
+```
+
+
+```{r results="hide"}
+log_model_nod <- glm(
+  is_canceled ~
+    lead_time +
+    hotel +
+    arrival_date_year +
+    arrival_date_month +
+    arrival_date_week_number +
+    arrival_date_day_of_month +
+    adults +
+    children +
+    previous_cancellations +
+    market_segment +
+    customer_type,
+  data = train_data,
+  family = binomial
+)
+
+nod_probs <- predict(
+  log_model_nod,
+  newdata = test_data,
+  type = "response"
+)
+
+nod_roc <- roc(
+  as.numeric(as.character(test_data$is_canceled)),
+  nod_probs
+)
+
+auc(nod_roc)
+
+coords(
+  nod_roc,
+  "best",
+  ret = c(
+    "threshold",
+    "sensitivity",
+    "specificity"
+  )
+)
+
+nod_pred <- ifelse(nod_probs > 0.289, 1, 0)
+
+confusionMatrix(
+  factor(nod_pred),
+  factor(test_data$is_canceled)
+)
+```
+
+```{r results="hide"}
+summary(log_model_nod)
+```
+
