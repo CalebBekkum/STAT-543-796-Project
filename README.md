@@ -3,3 +3,13 @@ Hotel cancellations create uncertainty in room availability, staffing, and reven
 
 Full Report
 https://calebbekkum.github.io/STAT-543-796-Project/543-796-Grad-Project.html
+
+# Reproducibility
+
+The dataset used in this analysis is publicly available from the TidyTuesday repository. 
+To download the data used in this project, run:
+
+```r
+source("download_data.R")
+
+
